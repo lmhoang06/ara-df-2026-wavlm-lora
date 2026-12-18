@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Data & Augmentation Corpora
+dataset/
+musan/
+RIRS_NOISES/
+*.tar
+*.tar.gz
+*.zip
+*.flac
+*.wav
+
+# Outputs & Checkpoints (host checkpoints via GitHub Releases)
+outputs/
+predictions/
+pretrained_models/
+*.pth
+*.pt
+*.ckpt
+*.csv
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

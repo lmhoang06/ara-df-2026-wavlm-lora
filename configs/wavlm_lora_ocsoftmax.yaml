@@ -1,0 +1,65 @@
+data:
+  repo_id: "ArabicSpeech/ArA-DF-2026"
+  sample_rate: 16000
+  max_duration_sec: 9.0
+  batch_size: 4
+  num_workers: 4
+
+model:
+  wavlm:
+    pretrained_model_name_or_path: "microsoft/wavlm-large"
+    layer_selection: "weighted_sum"
+    layer_drop_prob: 0.1
+    mask_time_prob: 0.05
+    mask_feature_prob: 0.05
+  lora:
+    r: 8
+    lora_alpha: 32
+    target_modules:
+      - "q_proj"
+      - "v_proj"
+      - "k_proj"
+      - "out_proj"
+    lora_dropout: 0.1
+    bias: "none"
+  asp:
+    attention_dim: 128
+  ocsoftmax:
+    r_real: 0.9
+    r_fake: 0.5
+    alpha: 20.0
+
+training:
+  seed: 42
+  epochs: 5
+  learning_rate: 1.0e-4
+  layer_weights_lr: 1.0e-2
+  weight_decay: 1.0e-5
+  output_dir: "outputs"
+  save_every_epoch: true
+  loss_type: "ocsoftmax"
+  device: "cuda"
+  gradient_accumulation_steps: 4
+  use_scheduler: false
+
+evaluation:
+  batch_size: 4
+  predict_batch_size: 48
+  sub_batch_size: 16
+  device: "cuda"
+  eval_chunk_sec: 4.0
+  eval_overlap_sec: null
+
+augmentations:
+  compression_mp3_prob: 0.15
+  compression_aac_prob: 0.15
+  compression_ogg_prob: 0.20
+  spec_average_prob: 0.5
+  spec_average_num_bands: 2
+  spec_average_width: 10
+  musan_prob: 0.5
+  musan_dir: "./musan"
+  musan_snr_low: 10
+  musan_snr_high: 25
+  rir_prob: 0.5
+  rir_dir: "./RIRS_NOISES"
