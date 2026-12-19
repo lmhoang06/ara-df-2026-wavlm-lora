@@ -92,6 +92,7 @@ class WavLMFrontend(nn.Module):
             model_name,
             mask_time_prob=wavlm_cfg.get("mask_time_prob", 0.05),
             mask_feature_prob=wavlm_cfg.get("mask_feature_prob", 0.05),
+            layerdrop=wavlm_cfg.get("layerdrop", 0.0),
         )
 
         if self.layer_selection == "weighted_sum":
