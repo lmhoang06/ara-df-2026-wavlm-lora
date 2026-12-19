@@ -168,12 +168,28 @@ def main():
     print(f"Cached {len(cached)} samples. Starting comparison...\n")
 
     results = []
+    skipped_summary = {}
     for ckpt_path in ckpts:
+        rel_path = ckpt_path.relative_to(args.search_root)
         try:
             raw = torch.load(ckpt_path, map_location="cpu", weights_only=True)
             state_dict = raw["state_dict"] if isinstance(raw, dict) and "state_dict" in raw else raw
             if not isinstance(state_dict, dict):
-                print(f"SKIP {ckpt_path}: not a state_dict")
+                print(f"SKIP {rel_path} (not a state_dict)")
+                continue
+
+            # Fast pre-filter before instantiating WavLM Large
+            if "head.center" not in state_dict:
+                reason = "missing head.center"
+                skipped_summary[rel_path.parts[0]] = reason
+                print(f"SKIP {rel_path} ({reason})")
+                continue
+            head_dim = int(state_dict["head.center"].shape[-1])
+            has_asp = any(k.startswith("backend.attention.") for k in state_dict)
+            if not has_asp or head_dim != 2048:
+                reason = f"different backend (head_dim={head_dim}, asp={has_asp})"
+                skipped_summary[rel_path.parts[0]] = reason
+                print(f"SKIP {rel_path} ({reason})")
                 continue
 
             cfg = infer_config_from_state_dict(state_dict, base_config)
@@ -206,7 +222,7 @@ def main():
             }
             results.append(rec)
             print(
-                f"OK   {ckpt_path.relative_to(args.search_root)} | "
+                f"OK   {rel_path} | "
                 f"MAE={mae:.5f} | Pearson={pearson_r:.5f} | Spearman={spearman_r:.5f} | "
                 f"range=[{p_arr.min():.3f}, {p_arr.max():.3f}] | {rec['lora']}"
             )
@@ -214,7 +230,13 @@ def main():
             if device.type == "cuda":
                 torch.cuda.empty_cache()
         except Exception as e:
-            print(f"SKIP {ckpt_path.relative_to(args.search_root)} | {type(e).__name__}: {e}")
+            short_err = str(e).splitlines()[0][:140]
+            print(f"SKIP {rel_path} ({type(e).__name__}: {short_err})")
+
+    if skipped_summary:
+        print("\n=== SKIPPED FOLDERS SUMMARY ===")
+        for folder, reason in sorted(skipped_summary.items()):
+            print(f"  - {folder}: {reason}")
 
     if results:
         results.sort(key=lambda x: x["mae"])
@@ -224,6 +246,8 @@ def main():
                 f"{rank:2d}. MAE={r['mae']:.5f} | max_diff={r['max_diff']:.5f} | "
                 f"Pearson={r['pearson']:.5f} | Spearman={r['spearman']:.5f} | {r['path']}"
             )
+    else:
+        print("\nNo ASP (head_dim=2048) checkpoints found among scanned folders.")
 
 
 if __name__ == "__main__":
