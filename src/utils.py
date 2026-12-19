@@ -10,13 +10,13 @@ from scipy.optimize import brentq
 from sklearn.metrics import roc_curve
 
 
-def set_seed(seed=42, deterministic=True):
+def set_seed(seed=42, deterministic=True, benchmark=True):
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = deterministic
-    torch.backends.cudnn.benchmark = not deterministic
+    torch.backends.cudnn.benchmark = benchmark
 
 
 def load_config(config_path):
