@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from huggingface_hub import hf_hub_download
 from scipy.stats import pearsonr, spearmanr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -12,6 +13,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.utils import compute_eer
+
+HF_LABEL_FILES = {
+    "track1": "metadata_labeled/track-1_test.parquet",
+    "track2": "metadata_labeled/track-2_test.parquet",
+    "track1_dev": "metadata_labeled/track-1_development_test.parquet",
+    "track2_dev": "metadata_labeled/track-2_development_test.parquet",
+}
 
 
 def load_predictions(path):
@@ -125,6 +133,19 @@ def parse_args():
         default=None,
         help="Optional path to ground-truth labels CSV or Parquet (columns: id/audio_id, label).",
     )
+    parser.add_argument(
+        "--hf-track",
+        type=str,
+        choices=list(HF_LABEL_FILES.keys()),
+        default=None,
+        help="Auto-download official labeled test metadata from ArabicSpeech/ArA-DF-2026 on HuggingFace.",
+    )
+    parser.add_argument(
+        "--repo-id",
+        type=str,
+        default="ArabicSpeech/ArA-DF-2026",
+        help="HuggingFace dataset repo ID for --hf-track.",
+    )
     return parser.parse_args()
 
 
@@ -133,15 +154,24 @@ def main():
     pred_df = load_predictions(args.pred)
     summarize_scores(pred_df, f"Predictions ({Path(args.pred).name})")
 
+    ref_df = None
     if args.reference is not None:
         ref_df = load_predictions(args.reference)
         summarize_scores(ref_df, f"Official Reference ({Path(args.reference).name})")
         compare_with_reference(pred_df, ref_df)
 
-    if args.labels is not None:
-        label_df = load_labels(args.labels)
+    label_path = args.labels
+    if label_path is None and args.hf_track is not None:
+        hf_file = HF_LABEL_FILES[args.hf_track]
+        print(f"\nDownloading official labels from {args.repo_id}/{hf_file}...")
+        label_path = hf_hub_download(
+            repo_id=args.repo_id, repo_type="dataset", filename=hf_file
+        )
+
+    if label_path is not None:
+        label_df = load_labels(label_path)
         evaluate_with_labels(pred_df, label_df, Path(args.pred).name)
-        if args.reference is not None:
+        if ref_df is not None:
             evaluate_with_labels(ref_df, label_df, Path(args.reference).name)
 
 
