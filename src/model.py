@@ -88,12 +88,14 @@ class WavLMFrontend(nn.Module):
         model_name = wavlm_cfg["pretrained_model_name_or_path"]
         self.layer_selection = wavlm_cfg.get("layer_selection", "weighted_sum")
 
-        self.wavlm = WavLMModel.from_pretrained(
-            model_name,
-            mask_time_prob=wavlm_cfg.get("mask_time_prob", 0.05),
-            mask_feature_prob=wavlm_cfg.get("mask_feature_prob", 0.05),
-            layerdrop=wavlm_cfg.get("layerdrop", 0.0),
-        )
+        from_pretrained_kwargs = {
+            "mask_time_prob": wavlm_cfg.get("mask_time_prob", 0.05),
+            "mask_feature_prob": wavlm_cfg.get("mask_feature_prob", 0.05),
+        }
+        if "layerdrop" in wavlm_cfg and wavlm_cfg["layerdrop"] is not None:
+            from_pretrained_kwargs["layerdrop"] = wavlm_cfg["layerdrop"]
+
+        self.wavlm = WavLMModel.from_pretrained(model_name, **from_pretrained_kwargs)
 
         if self.layer_selection == "weighted_sum":
             self.num_layers = self.wavlm.config.num_hidden_layers + 1
