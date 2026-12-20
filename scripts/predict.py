@@ -90,39 +90,43 @@ def predict_track(model, dataloader, device, config, output_csv):
     if device_type == "cuda":
         amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
+    pbar = tqdm(
+        dataloader,
+        desc=f"Predicting {os.path.basename(output_csv)}",
+        mininterval=15.0,
+        miniters=50,
+        dynamic_ncols=False,
+    )
     with open(output_csv, "w", encoding="utf-8") as f:
         f.write("audio_id,logit\n")
+        for step, batch in enumerate(pbar, start=1):
+            waveforms, _, rel_lengths, _, audio_ids = batch
+            max_len = waveforms.shape[1]
 
-    pbar = tqdm(dataloader, desc=f"Predicting {os.path.basename(output_csv)}")
-    for batch in pbar:
-        waveforms, _, rel_lengths, _, audio_ids = batch
-        max_len = waveforms.shape[1]
+            flat_chunks = []
+            file_chunk_indices = []
+            current_idx = 0
+            for i in range(waveforms.shape[0]):
+                real_length = max(1, int(rel_lengths[i].item() * max_len))
+                w = waveforms[i, :real_length]
+                chunks = chunk_waveform(w, chunk_samples, overlap_samples)
+                num_chunks = chunks.shape[0]
+                flat_chunks.append(chunks)
+                file_chunk_indices.append((current_idx, current_idx + num_chunks))
+                current_idx += num_chunks
 
-        flat_chunks = []
-        file_chunk_indices = []
-        current_idx = 0
-        for i in range(waveforms.shape[0]):
-            real_length = max(1, int(rel_lengths[i].item() * max_len))
-            w = waveforms[i, :real_length]
-            chunks = chunk_waveform(w, chunk_samples, overlap_samples)
-            num_chunks = chunks.shape[0]
-            flat_chunks.append(chunks)
-            file_chunk_indices.append((current_idx, current_idx + num_chunks))
-            current_idx += num_chunks
+            flat_chunks = torch.cat(flat_chunks, dim=0).to(device)
 
-        flat_chunks = torch.cat(flat_chunks, dim=0).to(device)
+            flat_embeddings = []
+            for offset in range(0, flat_chunks.shape[0], sub_batch_size):
+                sub_chunks = flat_chunks[offset : offset + sub_batch_size]
+                with torch.amp.autocast(
+                    device_type=device_type, dtype=amp_dtype, enabled=autocast_enabled
+                ):
+                    sub_emb = model.backend(model.frontend(sub_chunks))
+                flat_embeddings.append(sub_emb)
+            flat_embeddings = torch.cat(flat_embeddings, dim=0)
 
-        flat_embeddings = []
-        for offset in range(0, flat_chunks.shape[0], sub_batch_size):
-            sub_chunks = flat_chunks[offset : offset + sub_batch_size]
-            with torch.amp.autocast(
-                device_type=device_type, dtype=amp_dtype, enabled=autocast_enabled
-            ):
-                sub_emb = model.backend(model.frontend(sub_chunks))
-            flat_embeddings.append(sub_emb)
-        flat_embeddings = torch.cat(flat_embeddings, dim=0)
-
-        with open(output_csv, "a", encoding="utf-8") as f:
             for i in range(waveforms.shape[0]):
                 start_idx, end_idx = file_chunk_indices[i]
                 file_embeddings = flat_embeddings[start_idx:end_idx]
@@ -133,10 +137,18 @@ def predict_track(model, dataloader, device, config, output_csv):
                     logit = model.head(mean_embedding)
                 f.write(f"{audio_ids[i]},{logit.item()}\n")
 
-        del waveforms, rel_lengths, flat_chunks, flat_embeddings
-        gc.collect()
-        if device_type == "cuda":
-            torch.cuda.empty_cache()
+            if step % 50 == 0:
+                f.flush()
+
+            del waveforms, rel_lengths, flat_chunks, flat_embeddings
+            if step % 100 == 0:
+                gc.collect()
+                if device_type == "cuda":
+                    torch.cuda.empty_cache()
+
+    gc.collect()
+    if device_type == "cuda":
+        torch.cuda.empty_cache()
 
 
 def main():
