@@ -19,6 +19,12 @@ def set_seed(seed=42, deterministic=True, benchmark=True):
     torch.backends.cudnn.benchmark = benchmark
 
 
+def seed_worker(worker_id):
+    worker_seed = torch.initial_seed() % (2**32)
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
+
 def load_config(config_path):
     with open(config_path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)

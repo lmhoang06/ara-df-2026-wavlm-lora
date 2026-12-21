@@ -26,6 +26,7 @@ from src.utils import (
     compute_eer,
     load_config,
     save_checkpoint,
+    seed_worker,
     set_seed,
 )
 
@@ -151,6 +152,10 @@ def build_dataloaders(config, args):
             config=config,
         )
 
+    seed = config["training"].get("seed", 42)
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+
     train_loader = DataLoader(
         train_ds,
         batch_size=batch_size,
@@ -158,6 +163,8 @@ def build_dataloaders(config, args):
         collate_fn=collate_fn,
         num_workers=num_workers,
         pin_memory=True,
+        worker_init_fn=seed_worker,
+        generator=generator,
     )
     dev_loader = DataLoader(
         dev_ds,
@@ -166,6 +173,7 @@ def build_dataloaders(config, args):
         collate_fn=collate_fn,
         num_workers=num_workers,
         pin_memory=True,
+        worker_init_fn=seed_worker,
     )
     return train_loader, dev_loader
 
@@ -339,13 +347,20 @@ def main():
     seed = config["training"].get("seed", 42)
     set_seed(seed)
 
+    import peft
+    import transformers
+
     req_device = config["training"].get("device", "cuda")
     device = torch.device(req_device if torch.cuda.is_available() else "cpu")
-    print(f"Using device: {device}")
+    print(
+        f"Using device: {device} | torch={torch.__version__} | "
+        f"transformers={transformers.__version__} | peft={peft.__version__}"
+    )
 
     train_loader, dev_loader = build_dataloaders(config, args)
 
     model = AudioDeepfakeClassifier(config).to(device)
+    print(f"WavLM internal layerdrop: {model.frontend.wavlm.config.layerdrop}")
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     print(

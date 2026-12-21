@@ -11,6 +11,7 @@ from .utils import (
     load_checkpoint,
     load_config,
     save_checkpoint,
+    seed_worker,
     set_seed,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "load_checkpoint",
     "load_config",
     "save_checkpoint",
+    "seed_worker",
     "set_seed",
 ]
