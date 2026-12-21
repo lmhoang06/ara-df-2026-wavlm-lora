@@ -2,12 +2,14 @@ import argparse
 import gc
 import os
 import sys
+import time
 import zipfile
 from pathlib import Path
 
 import torch
 from datasets import load_dataset
 from huggingface_hub import snapshot_download
+from huggingface_hub.utils import HfHubHTTPError
 from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
 
@@ -67,7 +69,52 @@ def parse_args():
         action="store_true",
         help="Skip HuggingFace snapshot_download if tarballs are already present.",
     )
+    parser.add_argument(
+        "--hf-workers",
+        type=int,
+        default=2,
+        help="Max concurrent HuggingFace download workers (lower avoids HTTP 429).",
+    )
+    parser.add_argument(
+        "--hf-retries",
+        type=int,
+        default=5,
+        help="Max retry attempts with exponential backoff on HuggingFace HTTP 429.",
+    )
+    parser.add_argument(
+        "--hf-token",
+        type=str,
+        default=None,
+        help="Optional HuggingFace token (defaults to HF_TOKEN env var).",
+    )
     return parser.parse_args()
+
+
+def download_test_tarballs(repo_id, patterns, local_dir, max_workers=2, max_retries=5, token=None):
+    token = token or os.environ.get("HF_TOKEN")
+    wait_sec = 30
+    for attempt in range(1, max_retries + 1):
+        try:
+            snapshot_download(
+                repo_id=repo_id,
+                repo_type="dataset",
+                allow_patterns=patterns,
+                local_dir=local_dir,
+                max_workers=max_workers,
+                token=token,
+            )
+            return
+        except HfHubHTTPError as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status == 429 and attempt < max_retries:
+                print(
+                    f"Hit HuggingFace HTTP 429 (attempt {attempt}/{max_retries}). "
+                    f"Waiting {wait_sec}s before resuming download..."
+                )
+                time.sleep(wait_sec)
+                wait_sec = min(wait_sec * 2, 300)
+            else:
+                raise
 
 
 @torch.no_grad()
@@ -173,12 +220,17 @@ def main():
     repo_id = config["data"].get("repo_id", "ArabicSpeech/ArA-DF-2026")
     if not args.skip_download:
         patterns = [f"data/{TRACK_MAP[t][0]}/*.tar" for t in args.tracks]
-        print(f"Downloading test tarballs from {repo_id}: {patterns}")
-        snapshot_download(
+        print(
+            f"Downloading test tarballs from {repo_id}: {patterns} "
+            f"(max_workers={args.hf_workers})"
+        )
+        download_test_tarballs(
             repo_id=repo_id,
-            repo_type="dataset",
-            allow_patterns=patterns,
+            patterns=patterns,
             local_dir=args.dataset_dir,
+            max_workers=args.hf_workers,
+            max_retries=args.hf_retries,
+            token=args.hf_token,
         )
 
     batch_size = args.batch_size or config["evaluation"].get("predict_batch_size", 48)
